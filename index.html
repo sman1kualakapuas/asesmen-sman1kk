@@ -1967,6 +1967,30 @@
       renderApp();
     }
 
+    function quickFillCredentials(roleKey) {
+      const roleInput = document.getElementById('loginRole');
+      const userInput = document.getElementById('loginUsername');
+      const passInput = document.getElementById('loginPassword');
+      if (!userInput || !passInput) return;
+
+      if (roleKey === 'admin') {
+        if (roleInput) roleInput.value = 'admin';
+        userInput.value = 'admin';
+        passInput.value = 'sman1kk';
+      } else if (roleKey === 'teacher') {
+        if (roleInput) roleInput.value = 'teacher';
+        const sampleTeacher = (appState.teachers && appState.teachers[0]) || null;
+        userInput.value = sampleTeacher ? sampleTeacher.username : '196805121994031005';
+        passInput.value = sampleTeacher ? sampleTeacher.password : '12051968';
+      } else {
+        if (roleInput) roleInput.value = 'student';
+        const sampleStudent = (appState.students && appState.students[0]) || null;
+        userInput.value = sampleStudent ? sampleStudent.username : 'SISWA0001';
+        passInput.value = sampleStudent ? sampleStudent.password : 'Kk#0001';
+      }
+      showToast('Kredensial contoh terisi. Klik "Masuk ke Aplikasi" untuk menguji.', 'info');
+    }
+
     function logoutUser() {
       if (isStudentExamLocked()) {
         recordAntiCheatViolation('Mencoba keluar dari akun saat ujian sedang terkunci');
@@ -1983,6 +2007,9 @@
 
     function renderLoginView() {
       const activeLogo = getActiveSchoolLogo();
+      const firstTeacher = (appState.teachers && appState.teachers[0]) || { username: '196805121994031005', password: '12051968' };
+      const firstStudent = (appState.students && appState.students[0]) || { username: 'SISWA0001', password: 'Kk#0001' };
+
       return `
         <div class="min-h-[72vh] login-exam-backdrop flex items-center justify-center p-4 sm:py-8">
           <div class="w-full max-w-md bg-white/95 backdrop-blur-md rounded-3xl border border-slate-200/90 shadow-soft p-6 sm:p-8 animate-fade-up space-y-6">
@@ -2008,18 +2035,36 @@
 
               <div>
                 <label id="loginUsernameLabel" for="loginUsername" class="block text-xs font-bold text-slate-700 mb-1.5">USERNAME</label>
-                <input id="loginUsername" type="text" placeholder="" autocomplete="username" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 outline-none text-sm" />
+                <input id="loginUsername" type="text" placeholder="Contoh: admin / NIP / SISWA0001" autocomplete="username" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 outline-none text-sm" />
               </div>
 
               <div>
                 <label for="loginPassword" class="block text-xs font-bold text-slate-700 mb-1.5">PASSWORD</label>
-                <input id="loginPassword" type="password" placeholder="" autocomplete="current-password" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 outline-none text-sm" />
+                <input id="loginPassword" type="password" placeholder="Masukkan password" autocomplete="current-password" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 outline-none text-sm" />
               </div>
 
               <button type="submit" class="w-full py-3 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 active:scale-[0.99] text-white font-bold text-sm shadow-md transition cursor-pointer">
                 Masuk ke Aplikasi
               </button>
             </form>
+
+            <div class="pt-4 border-t border-slate-100 space-y-2.5">
+              <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Isi Cepat Akun Uji Coba</div>
+              <div class="grid grid-cols-3 gap-2 text-xs">
+                <button type="button" onclick="quickFillCredentials('admin')" class="p-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 font-bold text-left cursor-pointer">
+                  <div>Admin</div>
+                  <div class="text-[10px] font-mono text-blue-700 truncate">admin / sman1kk</div>
+                </button>
+                <button type="button" onclick="quickFillCredentials('teacher')" class="p-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200 font-bold text-left cursor-pointer">
+                  <div>Guru</div>
+                  <div class="text-[10px] font-mono text-amber-800 truncate">${escapeHtml(firstTeacher.username)}</div>
+                </button>
+                <button type="button" onclick="quickFillCredentials('student')" class="p-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 font-bold text-left cursor-pointer">
+                  <div>Siswa</div>
+                  <div class="text-[10px] font-mono text-teal-700 truncate">${escapeHtml(firstStudent.username)}</div>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       `;
@@ -2083,6 +2128,226 @@
       saveToStorage(STORAGE_KEYS.CLASSES, appState.classes);
       showToast('Kelas dihapus.', 'info');
       renderApp();
+    }
+
+    function inferGradeFromClassName(className, fallbackGrade = 'Kelas X') {
+      const upper = String(className || '').trim().toUpperCase();
+      if (/^XII(\b|[.\s_-]|$)/.test(upper) || /\bXII\b/.test(upper)) {
+        return 'Kelas XII';
+      }
+      if (/^XI(\b|[.\s_-]|$)/.test(upper) || /\bXI\b/.test(upper)) {
+        return 'Kelas XI';
+      }
+      if (/^X(\b|[.\s_-]|$)/.test(upper) || /\bX\b/.test(upper)) {
+        return 'Kelas X';
+      }
+      const cleanFallback = String(fallbackGrade || '').trim();
+      if (['Kelas X', 'Kelas XI', 'Kelas XII'].includes(cleanFallback)) {
+        return cleanFallback;
+      }
+      return 'Kelas X';
+    }
+
+    function openDeleteAllClassesModal() {
+      const currentCount = (appState.classes || []).length;
+      if (currentCount === 0) {
+        showToast('Data kelas memang sudah kosong (0 kelas).', 'info');
+        return;
+      }
+      openModal(`
+        <div class="space-y-4">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <span class="inline-block px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-rose-100 text-rose-800 mb-1">KONFIRMASI HAPUS SEMUA</span>
+              <h3 class="text-lg font-bold text-slate-900">Hapus Seluruh Data Kelas (${currentCount} Kelas)?</h3>
+              <p class="text-xs text-slate-600 mt-1">Tindakan ini akan menghapus seluruh <strong>${currentCount}</strong> data kelas/rombel dari penyimpanan aplikasi dan sinkronisasi pusat. Disarankan mengunduh atau mengimpor ulang template Excel (.xls) bila diperlukan.</p>
+            </div>
+            <button type="button" onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
+          </div>
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer">Batal</button>
+            <button type="button" onclick="executeDeleteAllClasses()" class="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold cursor-pointer">Ya, Hapus Semua (${currentCount})</button>
+          </div>
+        </div>
+      `);
+    }
+
+    function executeDeleteAllClasses() {
+      const deletedTotal = (appState.classes || []).length;
+      appState.classes = [];
+      saveToStorage(STORAGE_KEYS.CLASSES, []);
+      closeModal();
+      showToast(`Seluruh data kelas (${deletedTotal} kelas) telah dihapus.`, 'success');
+      renderApp();
+    }
+
+    function downloadClassTemplateExcel() {
+      const excelHtml = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:x="urn:schemas-microsoft-com:office:excel"
+      xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+  <meta charset="UTF-8" />
+  <title>Template Data Kelas SMAN 1 Kuala Kapuas</title>
+  <style>
+    table { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 11pt; }
+    th { background-color: #0f766e; color: #ffffff; font-weight: bold; border: 1px solid #cbd5e1; padding: 6pt 8pt; text-align: left; }
+    td { border: 1px solid #cbd5e1; padding: 6pt 8pt; color: #0f172a; }
+  </style>
+</head>
+<body>
+  <table>
+    <thead>
+      <tr>
+        <th>nama_kelas</th>
+        <th>jenjang</th>
+        <th>wali_kelas</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>X.11</td>
+        <td>Kelas X</td>
+        <td>Wali Kelas X.11 (SMAN 1 KK)</td>
+      </tr>
+      <tr>
+        <td>XI.11</td>
+        <td></td>
+        <td>Wali Kelas XI.11 (SMAN 1 KK)</td>
+      </tr>
+      <tr>
+        <td>XII IPA 2</td>
+        <td></td>
+        <td>Wali Kelas XII IPA 2 (SMAN 1 KK)</td>
+      </tr>
+    </tbody>
+  </table>
+</body>
+</html>`;
+      downloadTextFile('template-kelas-sman1kk.xls', excelHtml, 'application/vnd.ms-excel;charset=utf-8');
+    }
+
+    function importClassesFromText(rawText, mode = 'merge') {
+      const trimmed = String(rawText || '').trim();
+      if (!trimmed) {
+        showToast('Data impor kelas masih kosong.', 'error');
+        return;
+      }
+
+      const parsedClasses = [];
+      const looksLikeExcelHtml = /<html|<table|<tr\b|<td\b|<th\b|urn:schemas-microsoft-com:office:excel/i.test(trimmed);
+
+      if (looksLikeExcelHtml) {
+        try {
+          const parser = new DOMParser();
+          const doc = parser.parseFromString(trimmed, 'text/html');
+          const rows = Array.from(doc.querySelectorAll('table tr'));
+          rows.forEach((tr, rowIdx) => {
+            const cells = Array.from(tr.querySelectorAll('th, td')).map((c) => (c.textContent || '').trim());
+            if (!cells.length) return;
+            const firstLower = String(cells[0] || '').toLowerCase();
+            if (rowIdx === 0 && (firstLower === 'nama_kelas' || firstLower === 'kelas' || firstLower === 'name')) return;
+            const className = cells[0] || '';
+            if (!className) return;
+            const rawGrade = cells[1] || '';
+            const grade = inferGradeFromClassName(className, rawGrade);
+            const homeroom = cells[2] || `Wali Kelas ${className} (SMAN 1 KK)`;
+
+            parsedClasses.push({
+              id: `cls-xls-${Date.now()}-${rowIdx}`,
+              name: className,
+              grade,
+              homeroom,
+            });
+          });
+        } catch (e) {
+          showToast('Format berkas Excel (.xls) kelas tidak dapat dibaca.', 'error');
+          return;
+        }
+      } else if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+        try {
+          const parsedJson = JSON.parse(trimmed);
+          const arr = Array.isArray(parsedJson)
+            ? parsedJson
+            : (Array.isArray(parsedJson.classes) ? parsedJson.classes : []);
+          arr.forEach((item, idx) => {
+            if (!item) return;
+            const className = String(item.nama_kelas ?? item.name ?? item.kelas ?? '').trim();
+            if (!className) return;
+            const rawGrade = String(item.jenjang ?? item.grade ?? '').trim();
+            const grade = inferGradeFromClassName(className, rawGrade);
+            const homeroom = String(item.wali_kelas ?? item.homeroom ?? `Wali Kelas ${className} (SMAN 1 KK)`).trim();
+
+            parsedClasses.push({
+              id: item.id || `cls-json-${Date.now()}-${idx}`,
+              name: className,
+              grade,
+              homeroom,
+            });
+          });
+        } catch (e) {
+          showToast('Format JSON kelas tidak valid.', 'error');
+          return;
+        }
+      } else {
+        const lines = trimmed.split(/\r?\n/).filter((l) => l.trim());
+        if (!lines.length) {
+          showToast('Berkas CSV kelas kosong.', 'error');
+          return;
+        }
+        const firstCols = parseCsvLine(lines[0]).map((x) => x.toLowerCase());
+        const startIdx = (firstCols.includes('nama_kelas') || firstCols.includes('kelas') || firstCols.includes('name')) ? 1 : 0;
+
+        for (let i = startIdx; i < lines.length; i++) {
+          const cols = parseCsvLine(lines[i]);
+          if (!cols.length) continue;
+          const className = (cols[0] || '').trim();
+          if (!className) continue;
+          const rawGrade = (cols[1] || '').trim();
+          const grade = inferGradeFromClassName(className, rawGrade);
+          const homeroom = (cols[2] || '').trim() || `Wali Kelas ${className} (SMAN 1 KK)`;
+
+          parsedClasses.push({
+            id: `cls-csv-${Date.now()}-${i}`,
+            name: className,
+            grade,
+            homeroom,
+          });
+        }
+      }
+
+      if (!parsedClasses.length) {
+        showToast('Tidak ada data kelas yang valid ditemukan pada berkas.', 'error');
+        return;
+      }
+
+      if (mode === 'replace') {
+        appState.classes = parsedClasses;
+      } else {
+        const byName = new Map((appState.classes || []).map((c) => [String(c.name || '').trim().toLowerCase(), c]));
+        parsedClasses.forEach((clsItem) => {
+          byName.set(String(clsItem.name || '').trim().toLowerCase(), clsItem);
+        });
+        appState.classes = Array.from(byName.values());
+      }
+
+      saveToStorage(STORAGE_KEYS.CLASSES, appState.classes);
+      showToast(
+        mode === 'replace'
+          ? `Berhasil mengganti data kelas dengan ${parsedClasses.length} kelas.`
+          : `Berhasil mengimpor & menggabungkan ${parsedClasses.length} data kelas.`,
+        'success'
+      );
+      renderApp();
+    }
+
+    function handleClassFileImport(event, mode = 'merge') {
+      const file = event.target?.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => importClassesFromText(String(e.target?.result || ''), mode);
+      reader.readAsText(file, 'UTF-8');
+      event.target.value = '';
     }
 
     function handleAddSubject(event) {
@@ -3429,53 +3694,81 @@
         `;
       } else if (tab === 'classes') {
         tabBody = `
-          <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <form onsubmit="handleAddClass(event)" class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-card space-y-3 h-fit">
-              <h2 class="text-base font-bold text-slate-900">Tambah Kelas / Rombel</h2>
+          <div class="space-y-5">
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-card flex flex-wrap items-center justify-between gap-3">
               <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Nama Kelas</label>
-                <input id="newClassName" type="text" placeholder="Contoh: X.11 atau XII IPA 2" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+                <h2 class="text-base font-bold text-slate-900">Template, Impor &amp; Hapus Data Kelas (${appState.classes.length} Kelas)</h2>
+                <p class="text-xs text-slate-500">Unduh template Excel (.xls), impor gabung atau ganti data kelas (.xls, .csv, .json), atau hapus seluruh data kelas.</p>
               </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Jenjang Kelas</label>
-                <select id="newClassGrade" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white">
-                  <option value="Kelas X">Kelas X</option>
-                  <option value="Kelas XI">Kelas XI</option>
-                  <option value="Kelas XII">Kelas XII</option>
-                </select>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="downloadClassTemplateExcel()" class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-bold cursor-pointer">Template Excel (.xls)</button>
+                <label class="px-3 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold cursor-pointer">
+                  Impor Gabung .xls
+                  <input type="file" accept=".xls,.xlsx,.csv,.json,application/vnd.ms-excel,text/csv,application/json" onchange="handleClassFileImport(event, 'merge')" class="hidden" />
+                </label>
+                <label class="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold cursor-pointer">
+                  Impor Ganti .xls
+                  <input type="file" accept=".xls,.xlsx,.csv,.json,application/vnd.ms-excel,text/csv,application/json" onchange="handleClassFileImport(event, 'replace')" class="hidden" />
+                </label>
+                <button type="button" onclick="openDeleteAllClassesModal()" class="px-3 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold cursor-pointer">Hapus Semua Data (${appState.classes.length})</button>
               </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Wali Kelas</label>
-                <input id="newClassHomeroom" type="text" placeholder="Nama Wali Kelas" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-              </div>
-              <button type="submit" class="w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold cursor-pointer">Simpan Kelas</button>
-            </form>
+            </div>
 
-            <div class="lg:col-span-2 bg-white rounded-2xl p-5 border border-slate-200/80 shadow-card">
-              <h2 class="text-base font-bold text-slate-900 mb-3">Daftar Kelas Terdaftar (${appState.classes.length})</h2>
-              <div class="overflow-x-auto table-scroll max-h-[460px]">
-                <table class="w-full text-left border-collapse text-xs sm:text-sm">
-                  <thead>
-                    <tr class="border-b border-slate-200 text-slate-500">
-                      <th class="py-2 px-3">Kelas</th>
-                      <th class="py-2 px-3">Jenjang</th>
-                      <th class="py-2 px-3">Wali Kelas</th>
-                      <th class="py-2 px-3 text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-slate-100">
-                    ${appState.classes.map((c) => `
-                      <tr>
-                        <td class="py-2 px-3 font-bold text-slate-900">${escapeHtml(c.name)}</td>
-                        <td class="py-2 px-3 text-slate-600">${escapeHtml(c.grade || '-')}</td>
-                        <td class="py-2 px-3 text-slate-600">${escapeHtml(c.homeroom || '-')}</td>
-                        <td class="py-2 px-3 text-right">
-                          <button type="button" onclick="handleDeleteClass('${escapeHtml(c.id)}')" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer">Hapus</button>
-                        </td>
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              <form onsubmit="handleAddClass(event)" class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-card space-y-3 h-fit">
+                <h2 class="text-base font-bold text-slate-900">Tambah Kelas / Rombel</h2>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Nama Kelas</label>
+                  <input id="newClassName" type="text" placeholder="Contoh: X.11 atau XII IPA 2" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Jenjang Kelas</label>
+                  <select id="newClassGrade" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white">
+                    <option value="Kelas X">Kelas X</option>
+                    <option value="Kelas XI">Kelas XI</option>
+                    <option value="Kelas XII">Kelas XII</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Wali Kelas</label>
+                  <input id="newClassHomeroom" type="text" placeholder="Nama Wali Kelas" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+                </div>
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold cursor-pointer">Simpan Kelas</button>
+              </form>
+
+              <div class="lg:col-span-2 bg-white rounded-2xl p-5 border border-slate-200/80 shadow-card">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <h2 class="text-base font-bold text-slate-900">Daftar Kelas Terdaftar (${appState.classes.length})</h2>
+                  <button type="button" onclick="openDeleteAllClassesModal()" class="px-3 py-1.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold cursor-pointer">Hapus Semua Data (${appState.classes.length})</button>
+                </div>
+                <div class="overflow-x-auto table-scroll max-h-[460px]">
+                  <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                    <thead>
+                      <tr class="border-b border-slate-200 text-slate-500">
+                        <th class="py-2 px-3">Kelas</th>
+                        <th class="py-2 px-3">Jenjang</th>
+                        <th class="py-2 px-3">Wali Kelas</th>
+                        <th class="py-2 px-3 text-right">Aksi</th>
                       </tr>
-                    `).join('')}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                      ${appState.classes.length === 0 ? `
+                        <tr>
+                          <td colspan="4" class="py-5 px-3 text-center text-slate-500">Belum ada data kelas terdaftar. Gunakan tombol Impor Gabung .xls / Impor Ganti .xls atau form Tambah Kelas / Rombel untuk menambahkan data kelas.</td>
+                        </tr>
+                      ` : appState.classes.map((c) => `
+                        <tr>
+                          <td class="py-2 px-3 font-bold text-slate-900">${escapeHtml(c.name)}</td>
+                          <td class="py-2 px-3 text-slate-600">${escapeHtml(c.grade || '-')}</td>
+                          <td class="py-2 px-3 text-slate-600">${escapeHtml(c.homeroom || '-')}</td>
+                          <td class="py-2 px-3 text-right">
+                            <button type="button" onclick="handleDeleteClass('${escapeHtml(c.id)}')" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer">Hapus</button>
+                          </td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           </div>
@@ -4443,10 +4736,30 @@
       `;
     }
 
+    function activateDemoScheduleToday(subjectId) {
+      const targetSub = (appState.subjects || []).find((s) => s.id === subjectId) || (appState.subjects || [])[0];
+      if (!targetSub) return;
+      const now = new Date();
+      const startMins = now.getHours() * 60 + now.getMinutes() - 5;
+      const endMins = now.getHours() * 60 + now.getMinutes() + 60;
+      const fmt = (m) => {
+        const wrapped = ((m % 1440) + 1440) % 1440;
+        return `${String(Math.floor(wrapped / 60)).padStart(2, '0')}:${String(wrapped % 60).padStart(2, '0')}`;
+      };
+      targetSub.scheduleEnabled = true;
+      targetSub.scheduleDate = getLocalDateIsoString(now);
+      targetSub.startTime = fmt(startMins);
+      targetSub.endTime = fmt(endMins);
+      saveToStorage(STORAGE_KEYS.SUBJECTS, appState.subjects);
+      showToast(`Jadwal aktif uji coba diaktifkan untuk "${targetSub.name}".`, 'success');
+      renderApp();
+    }
+
     function renderStudentDashboard() {
       const studentClass = appState.classes.find((c) => c.id === appState.session?.classId);
       const myResults = appState.results.filter((r) => r.username === appState.session?.username);
       const activeScheduledSubjects = getActiveScheduledSubjectsForStudent();
+      const firstSub = (appState.subjects && appState.subjects[0]) || null;
       const nowLabel = new Date().toLocaleString('id-ID', {
         day: '2-digit',
         month: '2-digit',
@@ -4473,9 +4786,14 @@
           </div>
 
           ${activeScheduledSubjects.length === 0 ? `
-            <div class="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-card text-center space-y-2">
+            <div class="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-card text-center space-y-3">
               <div class="text-sm sm:text-base font-extrabold text-slate-900">Belum Ada Soal Ujian yang Dijadwalkan Aktif Saat Ini</div>
               <p class="text-xs sm:text-sm text-slate-500 max-w-xl mx-auto">Hanya mata pelajaran yang sudah dijadwalkan (tanggal &amp; jam aktif) oleh Guru/Admin dan sesuai dengan waktu saat ini yang akan muncul di halaman siswa.</p>
+              ${firstSub ? `
+                <button type="button" onclick="activateDemoScheduleToday('${escapeHtml(firstSub.id)}')" class="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold cursor-pointer">
+                  Aktifkan Jadwal Uji Coba Hari Ini (${escapeHtml(firstSub.name)})
+                </button>
+              ` : ''}
             </div>
           ` : `
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -4502,9 +4820,9 @@
             </div>
           `}
 
-          ${myResults.length > 0 ? `
+          ${myResults.length ? `
             <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-card space-y-3">
-              <h2 class="text-base font-bold text-slate-900">Riwayat Nilai Saya</h2>
+              <h2 class="text-base font-bold text-slate-900">Riwayat Nilai Anda</h2>
               <div class="overflow-x-auto table-scroll">
                 <table class="w-full text-left border-collapse text-xs sm:text-sm">
                   <thead>
@@ -4534,54 +4852,58 @@
     }
 
     function renderApp() {
-      renderHeaderSession();
-      renderEnvironmentBanner();
-      syncGoogleSitesLoginOnlyMode();
       const root = document.getElementById('appRoot');
       if (!root) return;
 
+      syncGoogleSitesLoginOnlyMode();
+      renderHeaderSession();
+      renderEnvironmentBanner();
+      syncSchoolLogoElements();
+
       if (!appState.session) {
         stopExamTimer();
-        root.innerHTML = renderLoginView();
         syncExamLockState();
+        root.innerHTML = renderLoginView();
         return;
       }
 
       if (appState.session.role === 'admin') {
         stopExamTimer();
+        syncExamLockState();
         root.innerHTML = renderAdminDashboard();
-      } else if (appState.session.role === 'teacher') {
+        return;
+      }
+
+      if (appState.session.role === 'teacher') {
         stopExamTimer();
+        syncExamLockState();
         root.innerHTML = renderTeacherDashboard();
-      } else if (appState.studentView === 'exam') {
+        return;
+      }
+
+      if (appState.studentView === 'exam' && appState.examSession) {
         root.innerHTML = renderStudentExamView();
-      } else if (appState.studentView === 'result') {
+        syncExamLockState();
+        return;
+      }
+
+      stopExamTimer();
+      if (appState.studentView === 'result' && appState.lastReviewData) {
+        syncExamLockState();
         root.innerHTML = renderStudentResultView();
-      } else {
-        stopExamTimer();
-        root.innerHTML = renderStudentDashboard();
+        return;
       }
 
       syncExamLockState();
+      root.innerHTML = renderStudentDashboard();
     }
 
-    let __sman1Booted = false;
-    function bootApplication() {
-      if (__sman1Booted) return;
-      __sman1Booted = true;
+    document.addEventListener('DOMContentLoaded', () => {
       initData();
       setupPWA();
-      syncSchoolLogoElements();
       renderApp();
       initCentralSync();
-    }
-
-    if (document.readyState === 'complete' || document.readyState === 'interactive') {
-      bootApplication();
-    } else {
-      window.addEventListener('DOMContentLoaded', bootApplication, { once: true });
-      window.addEventListener('load', bootApplication, { once: true });
-    }
+    });
   </script>
 </body>
 </html>
