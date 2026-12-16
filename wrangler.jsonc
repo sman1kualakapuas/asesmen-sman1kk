@@ -7,12 +7,12 @@
     "directory": ".",
     "binding": "ASSETS"
   },
-  // Jalankan `npx wrangler d1 create asesmen-sman1kk-db` lalu ganti database_id di bawah
+  // Binding Cloudflare D1 untuk sinkronisasi data pusat & hasil asesmen
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "asesmen-sman1kk-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "2cd4cea3-e019-49b9-8adb-eaaa578883f3",
       "migrations_dir": "migrations"
     }
   ]
