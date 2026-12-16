@@ -356,6 +356,7 @@
       STUDENTS: 'sman1kk_asesmen_students_1000_v1',
       TEACHERS: 'sman1kk_asesmen_teachers_v1',
       CUSTOM_LOGO: 'sman1kk_asesmen_custom_logo_v1',
+      CHANGE_LOGS: 'sman1kk_asesmen_change_logs_v1',
     };
 
     const CLOUD_SYNC_CONFIG = {
@@ -1030,6 +1031,7 @@
       results: [],
       students: [],
       teachers: [],
+      changeLogs: [],
       session: null,
       adminTab: 'overview',
       studentView: 'dashboard',
@@ -1401,116 +1403,181 @@
       appState.questions = loadFromStorage(STORAGE_KEYS.QUESTIONS, SEED_QUESTIONS);
       appState.results = loadFromStorage(STORAGE_KEYS.RESULTS, SEED_RESULTS);
       appState.students = loadFromStorage(STORAGE_KEYS.STUDENTS, SEED_STUDENTS_1000);
+      appState.changeLogs = loadFromStorage(STORAGE_KEYS.CHANGE_LOGS, []);
       appState.session = loadFromStorage(STORAGE_KEYS.SESSION, null);
     }
 
-    function escapeHtml(str) {
-      return String(str ?? '')
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&#39;');
-    }
+    /**
+     * Mencatat dan menampilkan peringatan/pemberitahuan terperinci pada setiap perubahan data baru.
+     * @param {Object} meta
+     * @param {string} meta.action - Jenis perubahan: 'TAMBAH' | 'UBAH' | 'HAPUS' | 'IMPOR' | 'EKSPOR' | 'KIRIM' | 'SINKRON' | 'RESET'
+     * @param {string} meta.category - Kategori data (Kelas, Mata Pelajaran, Bank Soal, Akun Guru, User Siswa, Hasil Ujian, Jadwal)
+     * @param {string} meta.summary - Ringkasan item atau perubahan yang terjadi
+     * @param {'success'|'error'|'info'|'warning'} [meta.tone='info'] - Gaya visual peringatan/pemberitahuan
+     * @param {boolean} [meta.persistentAlert=true] - Simpan ke log riwayat pemberitahuan perubahan data
+     */
+    function notifyDataChange(meta = {}) {
+      const action = String(meta.action || 'PERUBAHAN').toUpperCase();
+      const category = String(meta.category || 'Data Aplikasi').trim();
+      const summary = String(meta.summary || 'Data diperbarui').trim();
+      const tone = meta.tone || 'info';
+      const persistentAlert = meta.persistentAlert !== false;
+      const actor = appState.session?.name
+        ? `${appState.session.name} (${appState.session.role || 'pengguna'})`
+        : 'Sistem';
+      const timestamp = new Date().toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+      const dateStr = new Date().toLocaleDateString('id-ID', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      });
 
-    function showToast(message, type = 'info') {
-      const container = document.getElementById('toastContainer');
-      if (!container) return;
-      const styles = {
-        success: 'bg-emerald-800 text-white border-emerald-700',
-        error: 'bg-rose-800 text-white border-rose-700',
-        info: 'bg-slate-900 text-white border-slate-800',
+      const badgeLabel = `[${action} • ${category}] ${summary}`;
+      showToast(`${badgeLabel} (${timestamp})`, tone === 'warning' ? 'info' : tone);
+
+      if (!persistentAlert || cloudSyncRuntime.applyingRemote) return;
+
+      const entry = {
+        id: `chg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        action,
+        category,
+        summary,
+        tone,
+        actor,
+        time: timestamp,
+        date: dateStr,
       };
-      const toast = document.createElement('div');
-      toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-xs sm:text-sm font-medium animate-fade-up ${styles[type] || styles.info}`;
-      toast.textContent = message;
-      container.appendChild(toast);
-      setTimeout(() => toast.remove(), 3200);
-    }
 
-    function openModal(innerHtml) {
-      if (isStudentExamLocked()) return;
-      const backdrop = document.getElementById('modalBackdrop');
-      const content = document.getElementById('modalContent');
-      if (!backdrop || !content) return;
-      content.innerHTML = innerHtml;
-      backdrop.classList.remove('hidden');
-      backdrop.classList.add('flex');
-    }
-
-    function closeModal() {
-      const backdrop = document.getElementById('modalBackdrop');
-      if (!backdrop) return;
-      backdrop.classList.add('hidden');
-      backdrop.classList.remove('flex');
-    }
-
-    function copyTextToClipboard(text, successMsg = 'Teks berhasil disalin ke papan klip.') {
+      appState.changeLogs = [entry, ...(appState.changeLogs || [])].slice(0, 60);
       try {
-        if (navigator.clipboard && window.isSecureContext) {
-          navigator.clipboard.writeText(text).then(() => showToast(successMsg, 'success')).catch(() => {
-            fallbackCopyExec(text, successMsg);
-          });
-          return;
-        }
+        safeStorageSet(STORAGE_KEYS.CHANGE_LOGS, JSON.stringify(appState.changeLogs));
       } catch (e) {
-        // Fallback di bawah
-      }
-      fallbackCopyExec(text, successMsg);
-    }
-
-    function fallbackCopyExec(text, successMsg) {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.left = '-9999px';
-        document.body.appendChild(ta);
-        ta.focus();
-        ta.select();
-        const ok = document.execCommand('copy');
-        document.body.removeChild(ta);
-        showToast(ok ? successMsg : 'Silakan salin teks secara manual.', ok ? 'success' : 'info');
-      } catch (e) {
-        showToast('Silakan salin teks secara manual.', 'info');
+        // Abaikan jika penyimpanan dibatasi
       }
     }
 
-    function openDownloadFallbackModal(filename, contentStr) {
-      const safeFilename = escapeHtml(filename || 'berkas.txt');
+    function clearChangeLogs() {
+      appState.changeLogs = [];
+      try {
+        safeStorageSet(STORAGE_KEYS.CHANGE_LOGS, JSON.stringify([]));
+      } catch (e) {
+        // Abaikan
+      }
+      showToast('[BERSIHKAN • Log Perubahan] Riwayat pemberitahuan perubahan data dikosongkan.', 'info');
+      renderApp();
+    }
+
+    function renderChangeLogPanel() {
+      const logs = appState.changeLogs || [];
+      return `
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-card space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Pemberitahuan &amp; Riwayat Perubahan Data Terbaru (${logs.length})</h2>
+              <p class="text-xs text-slate-500">Setiap penambahan, pengubahan jadwal, impor/ekspor, penghapusan, atau pengiriman nilai tercatat otomatis.</p>
+            </div>
+            ${logs.length > 0 ? `
+              <button type="button" onclick="clearChangeLogs()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">Bersihkan Log</button>
+            ` : ''}
+          </div>
+          ${logs.length === 0 ? `
+            <p class="text-xs text-slate-500 py-2">Belum ada aktivitas perubahan data tercatat pada sesi ini.</p>
+          ` : `
+            <div class="space-y-2 max-h-60 overflow-y-auto pr-1">
+              ${logs.slice(0, 20).map((item) => {
+                const badgeStyle = item.tone === 'error'
+                  ? 'bg-rose-100 text-rose-800 border-rose-200'
+                  : (item.tone === 'success'
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                    : (item.tone === 'warning'
+                      ? 'bg-amber-100 text-amber-900 border-amber-200'
+                      : 'bg-blue-100 text-blue-800 border-blue-200'));
+                return `
+                  <div class="p-3 rounded-xl border border-slate-200/80 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div class="space-y-0.5">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="px-2 py-0.5 rounded-md border text-[10px] font-extrabold uppercase ${badgeStyle}">${escapeHtml(item.action)} • ${escapeHtml(item.category)}</span>
+                        <span class="font-bold text-slate-900">${escapeHtml(item.summary)}</span>
+                      </div>
+                      <div class="text-[11px] text-slate-500">Oleh: ${escapeHtml(item.actor)}</div>
+                    </div>
+                    <div class="text-[11px] font-mono text-slate-500 shrink-0">${escapeHtml(item.date)} ${escapeHtml(item.time)}</div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function openDestructiveActionModal({ badgeText, title, description, confirmLabel, onConfirmCall }) {
+      if (isStudentExamLocked()) {
+        showToast('Aksi tidak dapat dilakukan saat sesi ujian terkunci berlangsung.', 'error');
+        return;
+      }
       openModal(`
         <div class="space-y-4">
           <div class="flex items-start justify-between gap-3">
             <div>
-              <h3 class="text-base sm:text-lg font-bold text-slate-900">Unduhan Alternatif — ${safeFilename}</h3>
-              <p class="text-xs text-slate-500">Salin isi berkas di bawah ini jika unduhan otomatis diblokir oleh browser/iframe.</p>
+              <span class="inline-block px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-rose-100 text-rose-800 mb-1">${escapeHtml(badgeText || 'PERINGATAN PERUBAHAN DATA')}</span>
+              <h3 class="text-lg font-bold text-slate-900">${escapeHtml(title)}</h3>
+              <p class="text-xs text-slate-600 mt-1 leading-relaxed">${escapeHtml(description)}</p>
             </div>
             <button type="button" onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
           </div>
-          <textarea id="fallbackDownloadArea" readonly rows="8" class="w-full p-3 rounded-xl border border-slate-300 bg-slate-50 text-xs font-mono text-slate-800">${escapeHtml(contentStr)}</textarea>
-          <div class="flex flex-wrap items-center justify-end gap-2">
-            <button type="button" onclick="copyTextToClipboard(document.getElementById('fallbackDownloadArea').value, 'Isi ${safeFilename} berhasil disalin!')" class="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold cursor-pointer">Salin Isi Berkas</button>
-            <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer">Tutup</button>
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer">Batal</button>
+            <button type="button" onclick="${onConfirmCall}" class="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold cursor-pointer">${escapeHtml(confirmLabel || 'Ya, Lanjutkan')}</button>
           </div>
         </div>
       `);
     }
-
-    function downloadTextFile(filename, contentStr, mimeType = 'text/plain;charset=utf-8') {
+    function applyCentralPayload(remoteData) {
+      if (!remoteData || typeof remoteData !== 'object') return;
+      cloudSyncRuntime.applyingRemote = true;
       try {
-        const uri = `data:${mimeType},${encodeURIComponent(contentStr)}`;
-        const link = document.createElement('a');
-        link.href = uri;
-        link.download = filename;
-        link.style.display = 'none';
-        document.body.appendChild(link);
-        link.click();
-        setTimeout(() => {
-          if (link.parentNode) link.parentNode.removeChild(link);
-        }, 200);
-        showToast(`Mengunduh ${filename}...`, 'success');
-      } catch (e) {
-        openDownloadFallbackModal(filename, contentStr);
+        if (Array.isArray(remoteData.classes)) {
+          appState.classes = remoteData.classes;
+          safeStorageSet(STORAGE_KEYS.CLASSES, JSON.stringify(appState.classes));
+        }
+        if (Array.isArray(remoteData.teachers)) {
+          appState.teachers = remoteData.teachers;
+          safeStorageSet(STORAGE_KEYS.TEACHERS, JSON.stringify(appState.teachers));
+        }
+        if (Array.isArray(remoteData.subjects)) {
+          appState.subjects = buildSeedSubjectsFromTeachers(remoteData.subjects, appState.teachers);
+          safeStorageSet(STORAGE_KEYS.SUBJECTS, JSON.stringify(appState.subjects));
+        }
+        if (Array.isArray(remoteData.questions)) {
+          appState.questions = remoteData.questions;
+          safeStorageSet(STORAGE_KEYS.QUESTIONS, JSON.stringify(appState.questions));
+        }
+        if (Array.isArray(remoteData.results)) {
+          appState.results = mergeResultsList(remoteData.results);
+          safeStorageSet(STORAGE_KEYS.RESULTS, JSON.stringify(appState.results));
+        }
+        const expandedStudents = expandCompactStudents(remoteData);
+        if (Array.isArray(expandedStudents)) {
+          appState.students = expandedStudents;
+          safeStorageSet(STORAGE_KEYS.STUDENTS, JSON.stringify(appState.students));
+        }
+        cloudSyncRuntime.lastSyncedAt = new Date().toLocaleTimeString('id-ID', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        });
+        renderEnvironmentBanner();
+        if (appState.studentView !== 'exam') {
+          renderApp();
+        }
+        showToast('[SINKRON • Data Pusat] Data baru diterima dan diperbarui dari server pusat.', 'info');
+      } finally {
+        cloudSyncRuntime.applyingRemote = false;
       }
     }
 
@@ -1561,24 +1628,122 @@
           { src: iconSrc, sizes: '512x512', type: iconSrc.startsWith('data:image/svg+xml') ? 'image/svg+xml' : 'image/png' },
         ],
       };
-      return 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(manifestObj));
+      return `data:application/manifest+json;charset=utf-8,${encodeURIComponent(JSON.stringify(manifestObj))}`;
     }
 
     function updateManifestLogoIcon(iconUrl) {
+      const href = buildManifestHref(iconUrl);
+      const manifestLink = document.querySelector('link[rel="manifest"]');
+      if (manifestLink) {
+        manifestLink.setAttribute('href', href);
+      }
+      const appleIcon = document.querySelector('link[rel="apple-touch-icon"]');
+      if (appleIcon) {
+        appleIcon.setAttribute('href', iconUrl || FALLBACK_LOGO_SVG);
+      } else {
+        const link = document.createElement('link');
+        link.rel = 'apple-touch-icon';
+        link.href = iconUrl || FALLBACK_LOGO_SVG;
+        document.head.appendChild(link);
+      }
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      if (!container) return;
+      const toast = document.createElement('div');
+      const toneClass = type === 'error'
+        ? 'bg-rose-900 text-rose-50 border-rose-700'
+        : (type === 'success'
+          ? 'bg-teal-900 text-teal-50 border-teal-700'
+          : 'bg-slate-900 text-slate-50 border-slate-700');
+      toast.className = `px-4 py-3 rounded-xl border shadow-lg text-xs font-semibold pointer-events-auto animate-fade-up ${toneClass}`;
+      toast.textContent = String(message || '');
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.remove();
+      }, 3600);
+    }
+
+    function openModal(innerHtml) {
+      const backdrop = document.getElementById('modalBackdrop');
+      const content = document.getElementById('modalContent');
+      if (!backdrop || !content) return;
+      content.innerHTML = innerHtml;
+      backdrop.classList.remove('hidden');
+      backdrop.classList.add('flex');
+    }
+
+    function closeModal() {
+      const backdrop = document.getElementById('modalBackdrop');
+      const content = document.getElementById('modalContent');
+      if (!backdrop || !content) return;
+      backdrop.classList.add('hidden');
+      backdrop.classList.remove('flex');
+      content.innerHTML = '';
+    }
+
+    function openDownloadFallbackModal(filename, contentStr) {
+      openModal(`
+        <div class="space-y-4">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Salin / Simpan Berkas: ${escapeHtml(filename)}</h3>
+              <p class="text-xs text-slate-500">Unduhan otomatis dibatasi oleh browser/iframe; salin isi berkas di bawah ini.</p>
+            </div>
+            <button type="button" onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
+          </div>
+          <textarea id="fallbackDownloadArea" readonly rows="8" class="w-full p-3 rounded-xl border border-slate-300 text-xs font-mono bg-slate-50">${escapeHtml(contentStr)}</textarea>
+          <div class="flex items-center justify-end gap-2">
+            <button type="button" onclick="copyFallbackDownloadText()" class="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold cursor-pointer">Salin Teks</button>
+            <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer">Tutup</button>
+          </div>
+        </div>
+      `);
+    }
+
+    function copyFallbackDownloadText() {
+      const area = document.getElementById('fallbackDownloadArea');
+      if (!area) return;
+      area.focus();
+      area.select();
       try {
-        const existingManifest = document.querySelector('link[rel="manifest"]');
-        if (existingManifest) {
-          existingManifest.href = buildManifestHref(iconUrl);
-        }
-        let appleIcon = document.querySelector('link[rel="apple-touch-icon"]');
-        if (!appleIcon) {
-          appleIcon = document.createElement('link');
-          appleIcon.rel = 'apple-touch-icon';
-          document.head.appendChild(appleIcon);
-        }
-        appleIcon.href = iconUrl || DEFAULT_SCHOOL_LOGO;
+        document.execCommand('copy');
+        showToast('Isi berkas disalin ke clipboard.', 'success');
       } catch (e) {
-        // Aman diabaikan
+        showToast('Silakan salin teks secara manual.', 'info');
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+    }
+
+    function downloadTextFile(filename, contentStr, mimeType = 'text/plain;charset=utf-8') {
+      try {
+        const uri = `data:${mimeType},${encodeURIComponent(contentStr)}`;
+        const link = document.createElement('a');
+        link.href = uri;
+        link.download = filename;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        setTimeout(() => {
+          if (link.parentNode) link.parentNode.removeChild(link);
+        }, 200);
+        notifyDataChange({
+          action: 'EKSPOR',
+          category: 'Berkas Unduhan',
+          summary: `Mengunduh berkas "${filename}"`,
+          tone: 'success',
+        });
+      } catch (e) {
+        openDownloadFallbackModal(filename, contentStr);
       }
     }
 
@@ -2076,6 +2241,16 @@
     }
 
     function resetAllSeedData() {
+      openDestructiveActionModal({
+        badgeText: 'PERINGATAN RESET DATA MASTER',
+        title: 'Reset Seluruh Data Aplikasi ke Kondisi Awal?',
+        description: 'Seluruh perubahan data kelas, mata pelajaran, jadwal, bank soal, akun guru, user siswa, dan hasil ujian akan dikembalikan ke data bawaan awal.',
+        confirmLabel: 'Ya, Reset Semua Data',
+        onConfirmCall: 'executeResetAllSeedData()',
+      });
+    }
+
+    function executeResetAllSeedData() {
       appState.classes = cloneData(SEED_CLASSES);
       appState.teachers = cloneData(SEED_TEACHERS);
       appState.subjects = cloneData(SEED_SUBJECTS);
@@ -2088,7 +2263,76 @@
       saveToStorage(STORAGE_KEYS.QUESTIONS, appState.questions);
       saveToStorage(STORAGE_KEYS.RESULTS, appState.results);
       saveToStorage(STORAGE_KEYS.STUDENTS, appState.students);
-      showToast('Seluruh data master telah direset ke kondisi awal.', 'success');
+      closeModal();
+      notifyDataChange({
+        action: 'RESET',
+        category: 'Data Master',
+        summary: 'Seluruh data master dikembalikan ke kondisi awal',
+        tone: 'warning',
+      });
+      renderApp();
+    }
+
+    function handleAddClass(event) {
+      event.preventDefault();
+      const nameInput = document.getElementById('newClassName');
+      const gradeInput = document.getElementById('newClassGrade');
+      const homeroomInput = document.getElementById('newClassHomeroom');
+      const name = (nameInput?.value || '').trim();
+      const grade = (gradeInput?.value || 'Kelas X').trim();
+      const homeroom = (homeroomInput?.value || 'Wali Kelas SMAN 1 KK').trim();
+
+      if (!name) {
+        showToast('Nama kelas wajib diisi.', 'error');
+        return;
+      }
+      const exists = appState.classes.some((c) => String(c.name || '').toLowerCase() === name.toLowerCase());
+      if (exists) {
+        showToast(`Kelas "${name}" sudah terdaftar.`, 'error');
+        return;
+      }
+
+      const newCls = {
+        id: `cls-${Date.now()}`,
+        name,
+        grade,
+        homeroom,
+      };
+      appState.classes.unshift(newCls);
+      saveToStorage(STORAGE_KEYS.CLASSES, appState.classes);
+      notifyDataChange({
+        action: 'TAMBAH',
+        category: 'Kelas',
+        summary: `Kelas "${name}" (${grade}) ditambahkan`,
+        tone: 'success',
+      });
+      renderApp();
+    }
+
+    function handleDeleteClass(classId) {
+      const target = (appState.classes || []).find((c) => c.id === classId);
+      const targetLabel = target ? `${target.name}` : classId;
+      openDestructiveActionModal({
+        badgeText: 'PERINGATAN HAPUS KELAS',
+        title: `Hapus Data Kelas "${targetLabel}"?`,
+        description: `Data kelas "${targetLabel}" akan dihapus permanen dari daftar kelas aktif.`,
+        confirmLabel: 'Ya, Hapus Kelas',
+        onConfirmCall: `executeDeleteClass('${escapeHtml(classId)}')`,
+      });
+    }
+
+    function executeDeleteClass(classId) {
+      const target = (appState.classes || []).find((c) => c.id === classId);
+      const targetLabel = target ? `${target.name}` : classId;
+      appState.classes = appState.classes.filter((c) => c.id !== classId);
+      saveToStorage(STORAGE_KEYS.CLASSES, appState.classes);
+      closeModal();
+      notifyDataChange({
+        action: 'HAPUS',
+        category: 'Kelas',
+        summary: `Kelas "${targetLabel}" dihapus`,
+        tone: 'error',
+      });
       renderApp();
     }
 
@@ -2177,7 +2421,12 @@
       appState.classes = [];
       saveToStorage(STORAGE_KEYS.CLASSES, []);
       closeModal();
-      showToast(`Seluruh data kelas (${deletedTotal} kelas) telah dihapus.`, 'success');
+      notifyDataChange({
+        action: 'HAPUS MASSAL',
+        category: 'Kelas',
+        summary: `Seluruh data kelas (${deletedTotal} kelas) dihapus`,
+        tone: 'error',
+      });
       renderApp();
     }
 
@@ -2332,12 +2581,12 @@
       }
 
       saveToStorage(STORAGE_KEYS.CLASSES, appState.classes);
-      showToast(
-        mode === 'replace'
-          ? `Berhasil mengganti data kelas dengan ${parsedClasses.length} kelas.`
-          : `Berhasil mengimpor & menggabungkan ${parsedClasses.length} data kelas.`,
-        'success'
-      );
+      notifyDataChange({
+        action: mode === 'replace' ? 'IMPOR GANTI' : 'IMPOR GABUNG',
+        category: 'Kelas',
+        summary: `${parsedClasses.length} data kelas diproses (${mode === 'replace' ? 'mengganti daftar lama' : 'digabungkan'})`,
+        tone: 'success',
+      });
       renderApp();
     }
 
@@ -2383,7 +2632,50 @@
         endTime: scheduleEnabled ? endTime : '',
       });
       saveToStorage(STORAGE_KEYS.SUBJECTS, appState.subjects);
-      showToast(`Mata pelajaran "${name}" ditambahkan.`, 'success');
+      notifyDataChange({
+        action: 'TAMBAH',
+        category: 'Mata Pelajaran',
+        summary: `Mapel "${name}" (${code}, ${durationMinutes} mnt) ditambahkan`,
+        tone: 'success',
+      });
+      renderApp();
+    }
+
+    function handleUpdateSubjectSchedule(subjectId) {
+      const subIdx = (appState.subjects || []).findIndex((s) => s.id === subjectId);
+      if (subIdx < 0) return;
+
+      const enabledEl = document.getElementById(`schedEnabled-${subjectId}`);
+      const dateEl = document.getElementById(`schedDate-${subjectId}`);
+      const startEl = document.getElementById(`schedStart-${subjectId}`);
+      const endEl = document.getElementById(`schedEnd-${subjectId}`);
+
+      const scheduleEnabled = Boolean(enabledEl?.checked);
+      const scheduleDate = String(dateEl?.value || '').trim();
+      const startTime = String(startEl?.value || '').trim();
+      const endTime = String(endEl?.value || '').trim();
+
+      if (scheduleEnabled && (!scheduleDate || !startTime || !endTime)) {
+        showToast('Isi tanggal, jam mulai, dan jam selesai sebelum mengaktifkan jadwal.', 'error');
+        return;
+      }
+
+      appState.subjects[subIdx] = {
+        ...appState.subjects[subIdx],
+        scheduleEnabled,
+        scheduleDate: scheduleEnabled ? scheduleDate : '',
+        startTime: scheduleEnabled ? startTime : '',
+        endTime: scheduleEnabled ? endTime : '',
+      };
+      saveToStorage(STORAGE_KEYS.SUBJECTS, appState.subjects);
+      notifyDataChange({
+        action: 'UBAH JADWAL',
+        category: 'Jadwal Ujian',
+        summary: scheduleEnabled
+          ? `Jadwal "${appState.subjects[subIdx].name}" aktif (${formatScheduleDisplay(appState.subjects[subIdx])})`
+          : `Jadwal "${appState.subjects[subIdx].name}" dinonaktifkan`,
+        tone: 'success',
+      });
       renderApp();
     }
 
@@ -2486,11 +2778,34 @@
     }
 
     function handleDeleteSubject(subjectId) {
+      const targetSub = (appState.subjects || []).find((s) => s.id === subjectId);
+      const subLabel = targetSub ? `${targetSub.name} (${targetSub.code})` : subjectId;
+      const relatedQCount = (appState.questions || []).filter((q) => q.subjectId === subjectId).length;
+      openDestructiveActionModal({
+        badgeText: 'PERINGATAN HAPUS MAPEL',
+        title: `Hapus Mata Pelajaran "${subLabel}"?`,
+        description: `Menghapus mata pelajaran ini juga akan menghapus ${relatedQCount} butir soal yang terkait dengan mata pelajaran tersebut.`,
+        confirmLabel: 'Ya, Hapus Mapel & Soal',
+        onConfirmCall: `executeDeleteSubject('${escapeHtml(subjectId)}')`,
+      });
+    }
+
+    function executeDeleteSubject(subjectId) {
+      const targetSub = (appState.subjects || []).find((s) => s.id === subjectId);
+      const subLabel = targetSub ? `${targetSub.name} (${targetSub.code})` : subjectId;
+      const beforeQ = appState.questions.length;
       appState.subjects = appState.subjects.filter((s) => s.id !== subjectId);
       appState.questions = appState.questions.filter((q) => q.subjectId !== subjectId);
+      const removedQ = Math.max(0, beforeQ - appState.questions.length);
       saveToStorage(STORAGE_KEYS.SUBJECTS, appState.subjects);
       saveToStorage(STORAGE_KEYS.QUESTIONS, appState.questions);
-      showToast('Mata pelajaran dan soal terkait dihapus.', 'info');
+      closeModal();
+      notifyDataChange({
+        action: 'HAPUS',
+        category: 'Mata Pelajaran',
+        summary: `Mapel "${subLabel}" dan ${removedQ} soal terkait dihapus`,
+        tone: 'error',
+      });
       renderApp();
     }
 
@@ -2573,7 +2888,45 @@
         role: 'teacher',
       });
       saveToStorage(STORAGE_KEYS.TEACHERS, appState.teachers);
-      showToast(`Akun guru "${name}" (${username}) berhasil ditambahkan.`, 'success');
+      notifyDataChange({
+        action: 'TAMBAH',
+        category: 'Akun Guru',
+        summary: `Akun guru "${name}" (${subjectName}) ditambahkan`,
+        tone: 'success',
+      });
+      renderApp();
+    }
+
+    function handleDeleteTeacherAccount(teacherIdOrUsername) {
+      const target = (appState.teachers || []).find(
+        (t) => t.id === teacherIdOrUsername || t.username === teacherIdOrUsername
+      );
+      if (!target) return;
+      openDestructiveActionModal({
+        badgeText: 'PERINGATAN HAPUS AKUN GURU',
+        title: `Hapus Akun Guru "${target.name}"?`,
+        description: `Akun guru dengan username "${target.username}" dan mata pelajaran "${target.subjectName}" akan dihapus dari daftar.`,
+        confirmLabel: 'Ya, Hapus Akun Guru',
+        onConfirmCall: `executeDeleteTeacherAccount('${escapeHtml(target.id)}')`,
+      });
+    }
+
+    function executeDeleteTeacherAccount(teacherIdOrUsername) {
+      const target = (appState.teachers || []).find(
+        (t) => t.id === teacherIdOrUsername || t.username === teacherIdOrUsername
+      );
+      if (!target) return;
+      appState.teachers = (appState.teachers || []).filter(
+        (t) => t.id !== target.id && t.username !== target.username
+      );
+      saveToStorage(STORAGE_KEYS.TEACHERS, appState.teachers);
+      closeModal();
+      notifyDataChange({
+        action: 'HAPUS',
+        category: 'Akun Guru',
+        summary: `Akun guru "${target.name}" (${target.username}) dihapus`,
+        tone: 'error',
+      });
       renderApp();
     }
 
@@ -2620,7 +2973,12 @@
       appState.teacherFilterQuery = '';
       saveToStorage(STORAGE_KEYS.TEACHERS, []);
       closeModal();
-      showToast(`Seluruh data akun guru (${deletedTotal} akun) telah dihapus.`, 'success');
+      notifyDataChange({
+        action: 'HAPUS MASSAL',
+        category: 'Akun Guru',
+        summary: `Seluruh data akun guru (${deletedTotal} akun) dihapus`,
+        tone: 'error',
+      });
       renderApp();
     }
 
@@ -2852,7 +3210,12 @@
       }
 
       saveToStorage(STORAGE_KEYS.TEACHERS, appState.teachers);
-      showToast(`Berhasil mengimpor ${parsedTeachers.length} akun guru.`, 'success');
+      notifyDataChange({
+        action: mode === 'replace' ? 'IMPOR GANTI' : 'IMPOR GABUNG',
+        category: 'Akun Guru',
+        summary: `${parsedTeachers.length} akun guru diimpor`,
+        tone: 'success',
+      });
       renderApp();
     }
 
@@ -2898,7 +3261,48 @@
         explanation: explanation || 'Pembahasan standar asesmen SMAN 1 Kuala Kapuas.',
       });
       saveToStorage(STORAGE_KEYS.QUESTIONS, appState.questions);
-      showToast('Butir soal berhasil disimpan ke bank soal.', 'success');
+      notifyDataChange({
+        action: 'TAMBAH',
+        category: 'Bank Soal',
+        summary: `Butir soal baru ditambahkan (Kunci: ${['A', 'B', 'C', 'D', 'E'].includes(answer) ? answer : 'A'})`,
+        tone: 'success',
+      });
+      renderApp();
+    }
+
+    function handleDeleteQuestion(qId) {
+      const targetQ = appState.questions.find((q) => q.id === qId);
+      if (appState.session?.role === 'teacher' && targetQ) {
+        const teacherSubjectId = appState.session.subjectId || resolveTeacherSubjectId(appState.session);
+        if (targetQ.subjectId !== teacherSubjectId) {
+          showToast('Anda hanya dapat menghapus soal sesuai mata pelajaran Anda.', 'error');
+          return;
+        }
+      }
+      openDestructiveActionModal({
+        badgeText: 'PERINGATAN HAPUS SOAL',
+        title: 'Hapus Butir Soal dari Bank Soal?',
+        description: targetQ
+          ? `Butir soal "${String(targetQ.question || '').slice(0, 90)}" akan dihapus permanen.`
+          : 'Butir soal terpilih akan dihapus permanen.',
+        confirmLabel: 'Ya, Hapus Soal',
+        onConfirmCall: `executeDeleteQuestion('${escapeHtml(qId)}')`,
+      });
+    }
+
+    function executeDeleteQuestion(qId) {
+      const targetQ = appState.questions.find((q) => q.id === qId);
+      appState.questions = appState.questions.filter((q) => q.id !== qId);
+      saveToStorage(STORAGE_KEYS.QUESTIONS, appState.questions);
+      closeModal();
+      notifyDataChange({
+        action: 'HAPUS',
+        category: 'Bank Soal',
+        summary: targetQ
+          ? `Soal "${String(targetQ.question || '').slice(0, 50)}" dihapus`
+          : 'Butir soal dihapus',
+        tone: 'error',
+      });
       renderApp();
     }
 
@@ -3136,12 +3540,12 @@
 
       if (importedCount > 0) {
         saveToStorage(STORAGE_KEYS.QUESTIONS, appState.questions);
-        showToast(
-          isTeacher
-            ? `${importedCount} butir soal berhasil diimpor ke mata pelajaran Anda.`
-            : `${importedCount} butir soal dari Word berhasil diimpor.`,
-          'success'
-        );
+        notifyDataChange({
+          action: 'IMPOR WORD',
+          category: 'Bank Soal',
+          summary: `${importedCount} butir soal Word berhasil diimpor`,
+          tone: 'success',
+        });
         renderApp();
       } else {
         showToast('Tidak ada blok soal Word yang valid ditemukan.', 'error');
@@ -3211,7 +3615,37 @@
         role: 'student',
       });
       saveToStorage(STORAGE_KEYS.STUDENTS, appState.students);
-      showToast(`Akun siswa "${username}" (${name}) berhasil ditambahkan.`, 'success');
+      notifyDataChange({
+        action: 'TAMBAH',
+        category: 'User Siswa',
+        summary: `Akun siswa "${name}" (${username} • Kelas ${className}) ditambahkan`,
+        tone: 'success',
+      });
+      renderApp();
+    }
+
+    function handleDeleteStudentUser(username) {
+      const target = (appState.students || []).find((s) => s.username === username);
+      openDestructiveActionModal({
+        badgeText: 'PERINGATAN HAPUS USER SISWA',
+        title: `Hapus Akun Siswa "${target ? target.name : username}"?`,
+        description: `Akun siswa dengan username "${username}" akan dihapus dari daftar user siswa.`,
+        confirmLabel: 'Ya, Hapus Siswa',
+        onConfirmCall: `executeDeleteStudentUser('${escapeHtml(username)}')`,
+      });
+    }
+
+    function executeDeleteStudentUser(username) {
+      const target = (appState.students || []).find((s) => s.username === username);
+      appState.students = appState.students.filter((s) => s.username !== username);
+      saveToStorage(STORAGE_KEYS.STUDENTS, appState.students);
+      closeModal();
+      notifyDataChange({
+        action: 'HAPUS',
+        category: 'User Siswa',
+        summary: `Akun siswa "${target ? target.name : username}" (${username}) dihapus`,
+        tone: 'error',
+      });
       renderApp();
     }
 
@@ -3254,7 +3688,12 @@
       appState.studentFilterStatus = '';
       saveToStorage(STORAGE_KEYS.STUDENTS, []);
       closeModal();
-      showToast(`Seluruh data user siswa (${deletedTotal} akun) telah dihapus.`, 'success');
+      notifyDataChange({
+        action: 'HAPUS MASSAL',
+        category: 'User Siswa',
+        summary: `Seluruh data user siswa (${deletedTotal} akun) dihapus`,
+        tone: 'error',
+      });
       renderApp();
     }
 
@@ -3619,7 +4058,12 @@
       }
 
       saveToStorage(STORAGE_KEYS.STUDENTS, appState.students);
-      showToast(`Berhasil mengimpor ${parsedUsers.length} user siswa.`, 'success');
+      notifyDataChange({
+        action: mode === 'replace' ? 'IMPOR GANTI' : 'IMPOR GABUNG',
+        category: 'User Siswa',
+        summary: `${parsedUsers.length} user siswa berhasil diimpor`,
+        tone: 'success',
+      });
       renderApp();
     }
 
@@ -4204,6 +4648,8 @@
             </div>
           </div>
 
+          ${renderChangeLogPanel()}
+
           <div class="flex items-center gap-2 overflow-x-auto pb-1">
             ${tabs.map((t) => `
               <button
@@ -4605,7 +5051,12 @@
       };
       appState.examSession = null;
       appState.studentView = 'result';
-      showToast(`Asesmen selesai! Nilai Anda: ${score}`, 'success');
+      notifyDataChange({
+        action: 'KIRIM HASIL',
+        category: 'Hasil Ujian',
+        summary: `Hasil ujian "${session.subjectName}" dikirim (Nilai: ${score}, Benar ${correctCount}/${total})`,
+        tone: 'success',
+      });
       renderApp();
     }
 
@@ -4751,7 +5202,12 @@
       targetSub.startTime = fmt(startMins);
       targetSub.endTime = fmt(endMins);
       saveToStorage(STORAGE_KEYS.SUBJECTS, appState.subjects);
-      showToast(`Jadwal aktif uji coba diaktifkan untuk "${targetSub.name}".`, 'success');
+      notifyDataChange({
+        action: 'UBAH JADWAL',
+        category: 'Jadwal Ujian',
+        summary: `Jadwal uji coba hari ini diaktifkan untuk "${targetSub.name}"`,
+        tone: 'success',
+      });
       renderApp();
     }
 
