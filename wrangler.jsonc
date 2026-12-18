@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "asesmen-sman1kk",
   "main": "src/worker.js",
-  "compatibility_date": "2026-03-01",
+  "compatibility_date": "2026-12-18",
   "assets": {
     "directory": ".",
     "binding": "ASSETS"
@@ -12,8 +12,14 @@
     {
       "binding": "DB",
       "database_name": "asesmen-sman1kk-db",
-      "database_id": "2cd4cea3-e019-49b9-8adb-eaaa578883f3",
+      "database_id": "2d83e00a-f72d-4559-b898-ad381f3cbf49",
       "migrations_dir": "migrations"
     }
-  ]
+  ],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  }
 }
